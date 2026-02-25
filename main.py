@@ -1,17 +1,38 @@
+from typing import Optional, Callable
+import ollama
 from agent.prompt_parser import parse_user_prompt
 from agent.recommender import generate_recommendation
 from tools.data_processor import filter_funds, get_nav_history_for_funds
 from tools.market_tools import get_index_historical_data
 from tools.visualizer import plot_fund_vs_index
 
-def run_agent(user_prompt: str):
+def run_agent(
+    user_prompt: str,
+    llm_client: Optional[Callable] = None,
+    show_plot: bool = False,
+    debug: bool = False
+):
+    """
+    Run the mutual fund research agent.
+
+    Args:
+        user_prompt: Natural language query from user.
+        llm_client: Optional callable for LLM requests. If None, uses ollama.chat.
+                   Expected signature: llm_client(messages=[...]) -> {"message": {"content": "..."}}
+        show_plot: If True, display the performance chart (default False for library use).
+        debug: If True, print debug information.
+    """
+    # Default to ollama if not provided
+    if llm_client is None:
+        llm_client = ollama.chat
+
     print("\n" + "="*60)
     print("MUTUAL FUND RESEARCH MINI-AGENT")
     print("="*60)
 
     # Step 1: Parse prompt
     print("\n[Step 1] Parsing your query...")
-    params = parse_user_prompt(user_prompt)
+    params = parse_user_prompt(user_prompt, llm_client=llm_client, debug=debug)
     print(f"Understood: Top {params.top_n} {params.category} {params.scheme_type} funds")
     print(f"Filters: 3yr return > {params.min_return_3yr}%")
 
@@ -42,13 +63,18 @@ def run_agent(user_prompt: str):
             nav_data=nav_data,
             index_data=index_data,
             fund_names=fund_names,
-            index_name=params.benchmark_index
+            index_name=params.benchmark_index,
+            show=show_plot,
+            save=True
         )
 
     # Step 6: AI Recommendation
     print("\n[Step 6] Generating AI recommendation...")
-    params_summary = f"Top {params.top_n} {params.category} {params.scheme_type} funds with 3yr return > {params.min_return_3yr}% for {params.investment_horizon_yr} year horizon"
-    recommendation = generate_recommendation(filtered_funds, params_summary)
+    recommendation = generate_recommendation(
+        filtered_funds,
+        params.to_summary_string(),
+        llm_client=llm_client
+    )
     print("\n" + "="*60)
     print("AI RECOMMENDATION")
     print("="*60)
